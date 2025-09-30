@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  lint-test-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest pylint pytest-cov
+
+      - name: Pylint
+        run: |
+          pylint hivebox tests || true
+
+      - name: Run tests with coverage
+        run: |
+          pytest --cov=hivebox --cov-report=xml --cov-report=term-missing
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          file: ./coverage.xml
+          fail_ci_if_error: false
+
+      - name: Hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          config: .hadolint.yaml
+          fail-rules: |
+            DL3008
+            DL3013
+
+      - name: Build Docker image
+        run: |
+          docker build -t hivebox:ci .
+
+      - name: Test Docker image
+        run: |
+          # Test version endpoint
+          docker run --rm hivebox:ci
+          
+          # Test API endpoints
+          docker run --rm -d --name test-api -p 8001:8000 hivebox:ci gunicorn -w 1 -b 0.0.0.0:8000 'hivebox.api:app'
+          sleep 5
+          curl -f http://localhost:8001/version
+          curl -f http://localhost:8001/temperature || true  # May fail if no data
+          docker stop test-api

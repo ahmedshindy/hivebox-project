@@ -1,49 +1,252 @@
+import os
+from unittest.mock import patch, MagicMock
 from hivebox.api import app
 from hivebox import __version__
 
 
 def test_version_endpoint():
+    """Test /version endpoint returns correct version."""
     with app.test_client() as c:
         res = c.get("/version")
         assert res.status_code == 200
         assert res.get_json() == {"version": __version__}
 
 
-def test_temperature_endpoint_average(monkeypatch):
-    sample = [
-        {"value": "20.0", "createdAt": "2099-01-01T00:30:00Z"},
-        {"value": "22.0", "createdAt": "2099-01-01T00:40:00Z"},
-    ]
+def test_temperature_endpoint_success(monkeypatch):
+    """Test /temperature endpoint with successful data."""
+    # Mock senseBox data with temperature sensors
+    mock_box_data = {
+        "sensors": [
+            {
+                "title": "Temperature",
+                "unit": "°C",
+                "lastMeasurement": {
+                    "value": "20.5",
+                    "createdAt": "2099-01-01T00:30:00Z"
+                }
+            }
+        ]
+    }
+    
+    mock_box_data2 = {
+        "sensors": [
+            {
+                "title": "Temperature",
+                "unit": "°C", 
+                "lastMeasurement": {
+                    "value": "22.0",
+                    "createdAt": "2099-01-01T00:40:00Z"
+                }
+            }
+        ]
+    }
 
-    class DummyResp:
-        def raise_for_status(self):
-            return None
-
+    class MockResponse:
+        def __init__(self, status_code, json_data):
+            self.status_code = status_code
+            self._json_data = json_data
+            
         def json(self):
-            return sample
+            return self._json_data
 
-    class DummyClient:
+    class MockClient:
         def __init__(self, *args, **kwargs):
             pass
-
+            
         def __enter__(self):
             return self
-
+            
         def __exit__(self, *args):
             return False
-
-        def get(self, *args, **kwargs):
-            return DummyResp()
+            
+        def get(self, url, *args, **kwargs):
+            if "5eba5fbad46fb8001b799786" in url:
+                return MockResponse(200, mock_box_data)
+            elif "5c21ff8f919bf8001adf2488" in url:
+                return MockResponse(200, mock_box_data2)
+            else:
+                return MockResponse(404, {})
 
     import hivebox.api as api_mod
-
-    monkeypatch.setattr(api_mod.httpx, "Client", DummyClient)
+    monkeypatch.setattr(api_mod.httpx, "Client", MockClient)
 
     with app.test_client() as c:
         res = c.get("/temperature")
         assert res.status_code == 200
         body = res.get_json()
-        assert set(body.keys()) == {"average_temperature_c"}
-        assert body["average_temperature_c"] == 21.0
+        assert "average_temperature_c" in body
+        assert "boxes_considered" in body
+        assert body["average_temperature_c"] == 21.25  # (20.5 + 22.0) / 2
+        assert body["boxes_considered"] == 2
+
+
+def test_temperature_endpoint_no_data(monkeypatch):
+    """Test /temperature endpoint when no temperature data is available."""
+    mock_box_data = {
+        "sensors": [
+            {
+                "title": "Humidity",
+                "unit": "%",
+                "lastMeasurement": {
+                    "value": "60.0",
+                    "createdAt": "2099-01-01T00:30:00Z"
+                }
+            }
+        ]
+    }
+
+    class MockResponse:
+        def __init__(self, status_code, json_data):
+            self.status_code = status_code
+            self._json_data = json_data
+            
+        def json(self):
+            return self._json_data
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+            
+        def __enter__(self):
+            return self
+            
+        def __exit__(self, *args):
+            return False
+            
+        def get(self, url, *args, **kwargs):
+            return MockResponse(200, mock_box_data)
+
+    import hivebox.api as api_mod
+    monkeypatch.setattr(api_mod.httpx, "Client", MockClient)
+
+    with app.test_client() as c:
+        res = c.get("/temperature")
+        assert res.status_code == 404
+        body = res.get_json()
+        assert "error" in body
+        assert "No temperature values" in body["error"]
+
+
+def test_temperature_endpoint_old_data(monkeypatch):
+    """Test /temperature endpoint when data is older than 1 hour."""
+    mock_box_data = {
+        "sensors": [
+            {
+                "title": "Temperature",
+                "unit": "°C",
+                "lastMeasurement": {
+                    "value": "20.0",
+                    "createdAt": "2020-01-01T00:00:00Z"  # Very old data
+                }
+            }
+        ]
+    }
+
+    class MockResponse:
+        def __init__(self, status_code, json_data):
+            self.status_code = status_code
+            self._json_data = json_data
+            
+        def json(self):
+            return self._json_data
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+            
+        def __enter__(self):
+            return self
+            
+        def __exit__(self, *args):
+            return False
+            
+        def get(self, url, *args, **kwargs):
+            return MockResponse(200, mock_box_data)
+
+    import hivebox.api as api_mod
+    monkeypatch.setattr(api_mod.httpx, "Client", MockClient)
+
+    with app.test_client() as c:
+        res = c.get("/temperature")
+        assert res.status_code == 404
+        body = res.get_json()
+        assert "error" in body
+        assert "No temperature values" in body["error"]
+
+
+def test_temperature_endpoint_http_error(monkeypatch):
+    """Test /temperature endpoint when HTTP request fails."""
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+            
+        def __enter__(self):
+            return self
+            
+        def __exit__(self, *args):
+            return False
+            
+        def get(self, url, *args, **kwargs):
+            import httpx
+            raise httpx.HTTPError("Connection failed")
+
+    import hivebox.api as api_mod
+    monkeypatch.setattr(api_mod.httpx, "Client", MockClient)
+
+    with app.test_client() as c:
+        res = c.get("/temperature")
+        assert res.status_code == 502
+        body = res.get_json()
+        assert "error" in body
+        assert "Failed to query openSenseMap" in body["error"]
+
+
+def test_temperature_endpoint_custom_box_ids(monkeypatch):
+    """Test /temperature endpoint with custom box IDs from environment."""
+    mock_box_data = {
+        "sensors": [
+            {
+                "title": "Temperature",
+                "unit": "°C",
+                "lastMeasurement": {
+                    "value": "25.0",
+                    "createdAt": "2099-01-01T00:30:00Z"
+                }
+            }
+        ]
+    }
+
+    class MockResponse:
+        def __init__(self, status_code, json_data):
+            self.status_code = status_code
+            self._json_data = json_data
+            
+        def json(self):
+            return self._json_data
+
+    class MockClient:
+        def __init__(self, *args, **kwargs):
+            pass
+            
+        def __enter__(self):
+            return self
+            
+        def __exit__(self, *args):
+            return False
+            
+        def get(self, url, *args, **kwargs):
+            return MockResponse(200, mock_box_data)
+
+    import hivebox.api as api_mod
+    monkeypatch.setattr(api_mod.httpx, "Client", MockClient)
+
+    # Set custom box IDs via environment variable
+    with patch.dict(os.environ, {'HIVEBOX_SENSEBOX_IDS': 'custom1,custom2'}):
+        with app.test_client() as c:
+            res = c.get("/temperature")
+            assert res.status_code == 200
+            body = res.get_json()
+            assert body["average_temperature_c"] == 25.0
+            assert body["boxes_considered"] == 2  # Two custom boxes
 
 

@@ -1,0 +1,4 @@
+ignored:
+  - DL3008  # Pin versions is not always practical for base apt packages in slim images
+  - DL3013  # Using pip without requirements is acceptable for this toy project
+  - DL3009  # Delete the apt-get lists after installing something
