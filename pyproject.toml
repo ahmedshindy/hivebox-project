@@ -1,0 +1,10 @@
+[project]
+name = "hivebox"
+version = "0.0.1"
+description = "HiveBox MVP - version printer"
+requires-python = ">=3.10"
+
+[project.scripts]
+hivebox-version = "hivebox.cli:main"
+
+
