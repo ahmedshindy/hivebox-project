@@ -14,7 +14,7 @@ python3 -m venv .venv
 pip install -e .
 
 hivebox-version
-# expected output: 0.0.1
+
 ```
 
 ## Container usage
@@ -22,15 +22,11 @@ hivebox-version
 ```bash
 docker build -t hivebox:0.0.1 .
 docker run --rm hivebox:0.0.1
-# expected output: 0.0.1
+
 ```
 
-## Repository workflow
 
-- Use PRs for all changes; don’t push to `main` directly.
-- Track tasks on a Kanban board: Backlog → Selected → In Progress → In Review → Done.
-
-## Run the API (Phase 3)
+## Run the API 
 
 Local (venv):
 
@@ -47,10 +43,6 @@ Endpoints:
 - `GET /temperature` → `{ "average_temperature_c": <float>, "status": "<Too Cold|Good|Too Hot>", "boxes_considered": <int> }`
 - `GET /metrics` → Prometheus metrics (text/plain)
 
-Temperature Status:
-- **Too Cold**: < 10°C
-- **Good**: 10-36°C  
-- **Too Hot**: > 36°C
 
 Configuration:
 - Set `HIVEBOX_SENSEBOX_IDS` environment variable with comma-separated senseBox IDs
@@ -66,3 +58,14 @@ docker run --rm -p 8000:8000 \
   gunicorn -w 2 -b 0.0.0.0:8000 'hivebox.api:app'
 ```
 
+
+### Tests 
+```
+    curl http://localhost:8000/temperature
+    curl http://localhost:8000/metrics
+    curl http://localhost:8000/metrics
+```
+
+
+Credits :
+https://devopsroadmap.io/projects/hivebox/
