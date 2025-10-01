@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hivebox-api
+  namespace: hivebox
+  labels:
+    app: hivebox
+    component: api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: hivebox
+      component: api
+  template:
+    metadata:
+      labels:
+        app: hivebox
+        component: api
+    spec:
+      containers:
+        - name: hivebox-api
+          image: hivebox:api
+          imagePullPolicy: IfNotPresent
+          command: ["gunicorn"]
+          args:
+            - "-w"
+            - "2"
+            - "-b"
+            - "0.0.0.0:8000"
+            - "hivebox.api:app"
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: hivebox-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          livenessProbe:
+            httpGet:
+              path: /version
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /version
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
